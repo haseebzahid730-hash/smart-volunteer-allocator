@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Volunteer Allocator — Disaster &amp; Community Dispatch</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main-panel">Skip to control panel</a>
+
+  <header class="topbar" role="banner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2L4 6v6c0 5.5 3.4 10.3 8 12 4.6-1.7 8-6.5 8-12V6l-8-4z"/>
+          <path d="M9 12l2 2 4-4"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="brand-title" data-i18n="appTitle">Smart Volunteer Allocator</h1>
+        <p class="brand-subtitle" data-i18n="appSubtitle">Relief &amp; Community Dispatch</p>
+      </div>
+    </div>
+
+    <div class="topbar-stats" aria-label="Summary counts">
+      <div class="stat-pill">
+        <span class="stat-label" data-i18n="statVolunteers">Volunteers</span>
+        <strong class="stat-value" id="stat-volunteers">0</strong>
+      </div>
+      <div class="stat-pill">
+        <span class="stat-label" data-i18n="statTasks">Tasks</span>
+        <strong class="stat-value" id="stat-tasks">0</strong>
+      </div>
+      <div class="stat-pill">
+        <span class="stat-label" data-i18n="statSlots">Slots needed</span>
+        <strong class="stat-value" id="stat-slots">0</strong>
+      </div>
+      <div class="stat-pill stat-pill-accent">
+        <span class="stat-label" data-i18n="statCoverage">Coverage</span>
+        <strong class="stat-value" id="stat-coverage">—</strong>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <button type="button" id="btn-run-allocation" class="btn btn-primary btn-run">
+        <span data-i18n="runAllocation">Run Allocation</span>
+      </button>
+      <button type="button" id="btn-load-demo" class="btn btn-secondary" data-i18n="loadDemo">
+        Load Demo Data
+      </button>
+      <button type="button" id="btn-lang-toggle" class="btn btn-ghost" aria-label="Toggle language">
+        Roman Urdu
+      </button>
+      <button type="button" id="btn-theme-toggle" class="btn btn-ghost" aria-label="Toggle dark mode">
+        Dark
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Map Section -->
+    <section class="map-stage" aria-label="Operations Map">
+      <div id="map" class="map-canvas" tabindex="0" aria-label="Interactive volunteer and task map"></div>
+
+      <div id="map-pick-banner" class="map-banner hidden" role="status" aria-live="polite">
+        <span id="map-pick-text">Click anywhere on the map to set coordinates.</span>
+        <button type="button" id="btn-cancel-pick" class="btn btn-small btn-secondary" data-i18n="cancel">Cancel</button>
+      </div>
+
+      <div id="map-tile-fallback" class="map-fallback hidden" role="alert">
+        <strong data-i18n="mapFallbackTitle">Map tiles unavailable</strong>
+        <span data-i18n="mapFallbackDesc">OpenStreetMap tiles could not be loaded (offline or blocked). Markers, coordinates, and allocation calculations still work normally.</span>
+      </div>
+
+      <div class="map-overlay-controls" aria-label="Map layer controls">
+        <label class="layer-toggle">
+          <input type="checkbox" id="layer-volunteers" checked />
+          <span data-i18n="layerVolunteers">Volunteers</span>
+        </label>
+        <label class="layer-toggle">
+          <input type="checkbox" id="layer-tasks" checked />
+          <span data-i18n="layerTasks">Tasks</span>
+        </label>
+        <label class="layer-toggle">
+          <input type="checkbox" id="layer-lines" checked />
+          <span data-i18n="layerLines">Assignments</span>
+        </label>
+      </div>
+
+      <aside class="map-legend" aria-label="Map legend">
+        <div class="legend-item">
+          <span class="dot dot-volunteer"></span>
+          <span data-i18n="legendVolunteer">Volunteer</span>
+        </div>
+        <div class="legend-item">
+          <span class="dot dot-p5"></span>
+          <span data-i18n="legendHighPrio">Task P4–5 (Urgent)</span>
+        </div>
+        <div class="legend-item">
+          <span class="dot dot-p2"></span>
+          <span data-i18n="legendMedPrio">Task P1–3</span>
+        </div>
+        <div class="legend-item">
+          <span class="line-sample"></span>
+          <span data-i18n="legendLine">Assigned Route</span>
+        </div>
+      </aside>
+    </section>
+
+    <!-- Side Panel / Mobile Bottom Sheet -->
+    <section id="main-panel" class="side-panel" aria-label="Coordinator Panel">
+      <div class="sheet-handle-row">
+        <button type="button" id="btn-toggle-sheet" class="btn-sheet-toggle" aria-expanded="false">
+          <span class="sheet-grip" aria-hidden="true"></span>
+          <span data-i18n="togglePanel">Expand Panel</span>
+        </button>
+      </div>
+
+      <nav class="panel-tabs" role="tablist" aria-label="Workspace sections">
+        <button type="button" role="tab" id="tab-results" aria-selected="true" aria-controls="panel-results" class="tab-btn active" data-tab="results" data-i18n="tabResults">Results</button>
+        <button type="button" role="tab" id="tab-volunteers" aria-selected="false" aria-controls="panel-volunteers" class="tab-btn" data-tab="volunteers" data-i18n="tabVolunteers">Volunteers</button>
+        <button type="button" role="tab" id="tab-tasks" aria-selected="false" aria-controls="panel-tasks" class="tab-btn" data-tab="tasks" data-i18n="tabTasks">Tasks</button>
+        <button type="button" role="tab" id="tab-simulate" aria-selected="false" aria-controls="panel-simulate" class="tab-btn" data-tab="simulate" data-i18n="tabSimulate">Tune &amp; Data</button>
+      </nav>
+
+      <div id="status-toast" class="status-toast" role="status" aria-live="polite"></div>
+
+      <!-- TAB 1: RESULTS -->
+      <div id="panel-results" class="tab-panel active" role="tabpanel" aria-labelledby="tab-results">
+        <div id="results-empty" class="empty-state">
+          <h2 data-i18n="emptyTitle">Ready to Dispatch</h2>
+          <p data-i18n="emptyDesc">Add volunteers and tasks, or load the 40-volunteer Lahore demo scenario, then click Run Allocation.</p>
+          <div class="empty-actions">
+            <button type="button" id="btn-empty-demo" class="btn btn-primary" data-i18n="loadDemo">Load Demo Data</button>
+          </div>
+        </div>
+
+        <div id="results-content" class="hidden" aria-live="polite">
+          <!-- Key Metrics Strip -->
+          <div class="metrics-strip" aria-label="Allocation metrics">
+            <div class="metric-box">
+              <span class="metric-k" data-i18n="metricWeightedCov">Priority Coverage</span>
+              <strong class="metric-v" id="m-weighted-cov">0%</strong>
+              <span class="metric-sub" id="m-raw-cov">0 / 0 slots</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-k" data-i18n="metricDistance">Travel Distance</span>
+              <strong class="metric-v" id="m-avg-dist">0 km</strong>
+              <span class="metric-sub" id="m-total-dist">0 km total</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-k" data-i18n="metricUnassigned">Unassigned</span>
+              <strong class="metric-v" id="m-unassigned">0</strong>
+              <span class="metric-sub" id="m-fairness">σ = 0.00</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-k" data-i18n="metricRuntime">Solve Time</span>
+              <strong class="metric-v" id="m-time">0 ms</strong>
+              <span class="metric-sub" id="m-cost">Cost: 0</span>
+            </div>
+          </div>
+
+          <!-- Comparison Table -->
+          <section class="panel-section">
+            <h3 class="section-heading" data-i18n="comparisonTitle">Algorithm Comparison</h3>
+            <div class="table-wrap">
+              <table class="data-table compact-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="colMethod">Method</th>
+                    <th data-i18n="colCov">Weighted Cov</th>
+                    <th data-i18n="colAvgDist">Avg km</th>
+                    <th data-i18n="colTotalCost">Cost</th>
+                    <th data-i18n="colFairness">Std Dev</th>
+                    <th data-i18n="colTime">ms</th>
+                  </tr>
+                </thead>
+                <tbody id="comparison-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- Unassigned & Unfilled Diagnostics -->
+          <section class="panel-section">
+            <h3 class="section-heading" data-i18n="diagnosticsTitle">Gaps &amp; Recruitment Suggestions</h3>
+            <div id="unfilled-list" class="diagnostic-list"></div>
+            <details class="details-block">
+              <summary id="unassigned-summary">Unassigned Volunteers (0)</summary>
+              <div id="unassigned-list" class="diagnostic-list"></div>
+            </details>
+          </section>
+
+          <!-- Assignments Table -->
+          <section class="panel-section">
+            <div class="section-header-row">
+              <h3 class="section-heading" data-i18n="assignmentsTitle">Assignments</h3>
+              <button type="button" id="btn-export-csv" class="btn btn-small btn-secondary" data-i18n="exportCsv">Export CSV</button>
+            </div>
+
+            <div class="filter-bar">
+              <input type="search" id="filter-search" class="input" placeholder="Search volunteer or task..." aria-label="Search assignments" />
+              <select id="filter-match" class="input" aria-label="Filter by skill match">
+                <option value="all" data-i18n="filterAll">All matches</option>
+                <option value="exact" data-i18n="filterExact">Exact primary</option>
+                <option value="secondary" data-i18n="filterSecondary">Secondary skill</option>
+                <option value="general" data-i18n="filterGeneral">General Help</option>
+              </select>
+              <select id="sort-assignments" class="input" aria-label="Sort assignments">
+                <option value="priority" data-i18n="sortPriority">Sort: Priority</option>
+                <option value="distance" data-i18n="sortDistance">Sort: Distance</option>
+                <option value="volunteer" data-i18n="sortVolunteer">Sort: Volunteer</option>
+                <option value="cost" data-i18n="sortCost">Sort: Cost</option>
+              </select>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="colVolunteer">Volunteer</th>
+                    <th data-i18n="colTask">Task</th>
+                    <th data-i18n="colDist">Dist</th>
+                    <th data-i18n="colMatch">Match</th>
+                    <th data-i18n="colReassign">Reassign</th>
+                  </tr>
+                </thead>
+                <tbody id="assignments-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- WhatsApp Export -->
+          <section class="panel-section">
+            <div class="section-header-row">
+              <h3 class="section-heading" data-i18n="whatsappTitle">WhatsApp Dispatch Messages</h3>
+              <button type="button" id="btn-copy-all-wa" class="btn btn-small btn-primary" data-i18n="copyAll">Copy All</button>
+            </div>
+            <div class="wa-controls">
+              <label class="field-inline">
+                <span data-i18n="coordContact">Rabta / Contact:</span>
+                <input type="text" id="wa-contact-input" class="input" value="+92 300 0000000 (Control Room)" />
+              </label>
+            </div>
+            <div id="whatsapp-list" class="wa-list"></div>
+          </section>
+        </div>
+      </div>
+
+      <!-- TAB 2: VOLUNTEERS -->
+      <div id="panel-volunteers" class="tab-panel" role="tabpanel" aria-labelledby="tab-volunteers">
+        <form id="volunteer-form" class="entity-form" novalidate>
+          <input type="hidden" id="vol-edit-id" value="" />
+          <div class="section-header-row">
+            <h2 id="vol-form-heading" class="section-heading" data-i18n="addVolunteer">Add Volunteer</h2>
+            <button type="button" id="btn-vol-reset" class="btn btn-small btn-ghost hidden" data-i18n="cancelEdit">Cancel Edit</button>
+          </div>
+
+          <div class="form-grid">
+            <label class="field">
+              <span data-i18n="labelName">Name *</span>
+              <input type="text" id="vol-name" class="input" required placeholder="e.g. Ayesha Siddiqui" />
+            </label>
+            <label class="field">
+              <span data-i18n="labelPhone">Phone *</span>
+              <input type="tel" id="vol-phone" class="input" required placeholder="+92 300 1234567" />
+            </label>
+            <label class="field">
+              <span data-i18n="labelLat">Latitude *</span>
+              <input type="number" id="vol-lat" class="input" step="0.0001" required placeholder="31.5204" />
+            </label>
+            <label class="field">
+              <span data-i18n="labelLng">Longitude *</span>
+              <input type="number" id="vol-lng" class="input" step="0.0001" required placeholder="74.3587" />
+            </label>
+          </div>
+
+          <div class="form-row-actions">
+            <button type="button" id="btn-vol-pick-map" class="btn btn-small btn-secondary" data-i18n="pickOnMap">Pick Location on Map</button>
+          </div>
+
+          <div class="field">
+            <span data-i18n="labelSkills">Skills * (first selected = primary skill)</span>
+            <div id="vol-skills-picker" class="skills-picker" role="group" aria-label="Select volunteer skills"></div>
+          </div>
+
+          <div class="form-grid form-grid-4">
+            <label class="field">
+              <span data-i18n="labelFrom">From</span>
+              <input type="time" id="vol-from" class="input" value="08:00" required />
+            </label>
+            <label class="field">
+              <span data-i18n="labelTo">To</span>
+              <input type="time" id="vol-to" class="input" value="18:00" required />
+            </label>
+            <label class="field">
+              <span data-i18n="labelMaxDist">Max km</span>
+              <input type="number" id="vol-max-dist" class="input" min="1" max="200" step="0.5" value="10" required />
+            </label>
+            <label class="field">
+              <span data-i18n="labelHours">Hrs/day</span>
+              <input type="number" id="vol-hours" class="input" min="1" max="24" step="0.5" value="6" required />
+            </label>
+          </div>
+
+          <p id="vol-form-error" class="form-error" role="alert"></p>
+
+          <button type="submit" id="btn-vol-submit" class="btn btn-primary btn-full" data-i18n="saveVolunteer">Save Volunteer</button>
+        </form>
+
+        <section class="panel-section">
+          <div class="section-header-row">
+            <h3 class="section-heading" data-i18n="csvImportVol">Import / Template (CSV)</h3>
+            <button type="button" id="btn-vol-template" class="btn btn-small btn-secondary" data-i18n="downloadTemplate">Download Template</button>
+          </div>
+          <label class="file-upload-label">
+            <input type="file" id="csv-import-volunteers" accept=".csv,text/csv" />
+            <span data-i18n="chooseCsv">Choose Volunteers CSV file…</span>
+          </label>
+          <p id="vol-csv-status" class="help-text" aria-live="polite"></p>
+        </section>
+
+        <section class="panel-section">
+          <div class="section-header-row">
+            <h3 class="section-heading"><span data-i18n="volunteerList">Registered Volunteers</span> (<span id="vol-list-count">0</span>)</h3>
+          </div>
+          <div id="volunteer-list" class="entity-list"></div>
+        </section>
+      </div>
+
+      <!-- TAB 3: TASKS -->
+      <div id="panel-tasks" class="tab-panel" role="tabpanel" aria-labelledby="tab-tasks">
+        <form id="task-form" class="entity-form" novalidate>
+          <input type="hidden" id="task-edit-id" value="" />
+          <div class="section-header-row">
+            <h2 id="task-form-heading" class="section-heading" data-i18n="addTask">Add Task</h2>
+            <button type="button" id="btn-task-reset" class="btn btn-small btn-ghost hidden" data-i18n="cancelEdit">Cancel Edit</button>
+          </div>
+
+          <div class="form-grid">
+            <label class="field field-span-2">
+              <span data-i18n="labelTaskTitle">Task Title *</span>
+              <input type="text" id="task-title" class="input" required placeholder="e.g. Johar Town First Aid Camp" />
+            </label>
+            <label class="field">
+              <span data-i18n="labelLat">Latitude *</span>
+              <input type="number" id="task-lat" class="input" step="0.0001" required placeholder="31.4697" />
+            </label>
+            <label class="field">
+              <span data-i18n="labelLng">Longitude *</span>
+              <input type="number" id="task-lng" class="input" step="0.0001" required placeholder="74.2728" />
+            </label>
+          </div>
+
+          <div class="form-row-actions">
+            <button type="button" id="btn-task-pick-map" class="btn btn-small btn-secondary" data-i18n="pickOnMap">Pick Location on Map</button>
+          </div>
+
+          <div class="form-grid">
+            <label class="field">
+              <span data-i18n="labelReqSkill">Required Skill *</span>
+              <select id="task-skill" class="input" required></select>
+            </label>
+            <label class="field">
+              <span data-i18n="labelPeopleNeeded">Volunteers Needed *</span>
+              <input type="number" id="task-needed" class="input" min="1" max="50" value="2" required />
+            </label>
+            <label class="field">
+              <span data-i18n="labelPriority">Priority (1–5) *</span>
+              <select id="task-priority" class="input" required>
+                <option value="5">5 — Critical / Immediate</option>
+                <option value="4">4 — High</option>
+                <option value="3" selected>3 — Medium</option>
+                <option value="2">2 — Low</option>
+                <option value="1">1 — Routine</option>
+              </select>
+            </label>
+            <div class="form-grid form-grid-2">
+              <label class="field">
+                <span data-i18n="labelStartTime">Start</span>
+                <input type="time" id="task-start" class="input" value="09:00" required />
+              </label>
+              <label class="field">
+                <span data-i18n="labelEndTime">End</span>
+                <input type="time" id="task-end" class="input" value="13:00" required />
+              </label>
+            </div>
+          </div>
+
+          <p id="task-form-error" class="form-error" role="alert"></p>
+
+          <button type="submit" id="btn-task-submit" class="btn btn-primary btn-full" data-i18n="saveTask">Save Task</button>
+        </form>
+
+        <section class="panel-section">
+          <div class="section-header-row">
+            <h3 class="section-heading" data-i18n="csvImportTask">Import / Template (CSV)</h3>
+            <button type="button" id="btn-task-template" class="btn btn-small btn-secondary" data-i18n="downloadTemplate">Download Template</button>
+          </div>
+          <label class="file-upload-label">
+            <input type="file" id="csv-import-tasks" accept=".csv,text/csv" />
+            <span data-i18n="chooseTaskCsv">Choose Tasks CSV file…</span>
+          </label>
+          <p id="task-csv-status" class="help-text" aria-live="polite"></p>
+        </section>
+
+        <section class="panel-section">
+          <div class="section-header-row">
+            <h3 class="section-heading"><span data-i18n="taskList">Active Tasks</span> (<span id="task-list-count">0</span>)</h3>
+          </div>
+          <div id="task-list" class="entity-list"></div>
+        </section>
+      </div>
+
+      <!-- TAB 4: SIMULATE, TUNE & DATA -->
+      <div id="panel-simulate" class="tab-panel" role="tabpanel" aria-labelledby="tab-simulate">
+        <section class="panel-section">
+          <h2 class="section-heading" data-i18n="weightsTitle">Optimization Weights</h2>
+          <p class="help-text" data-i18n="weightsHelp">Cost = distance × w1 + secondarySkill × w2 − priority × w3</p>
+
+          <label class="slider-field">
+            <div class="slider-head">
+              <span data-i18n="weightDistance">Distance Penalty (w1)</span>
+              <strong id="val-w1">1.0</strong>
+            </div>
+            <input type="range" id="weight-w1" min="0" max="5" step="0.5" value="1" />
+          </label>
+
+          <label class="slider-field">
+            <div class="slider-head">
+              <span data-i18n="weightSkill">Secondary Skill Penalty (w2)</span>
+              <strong id="val-w2">2.0</strong>
+            </div>
+            <input type="range" id="weight-w2" min="0" max="10" step="0.5" value="2" />
+          </label>
+
+          <label class="slider-field">
+            <div class="slider-head">
+              <span data-i18n="weightPriority">Priority Reward (w3)</span>
+              <strong id="val-w3">3.0</strong>
+            </div>
+            <input type="range" id="weight-w3" min="0" max="10" step="0.5" value="3" />
+          </label>
+
+          <label class="checkbox-field">
+            <input type="checkbox" id="toggle-fairness" />
+            <span data-i18n="fairnessLabel">Fairness Mode: penalize volunteers with prior shift assignments</span>
+          </label>
+
+          <div class="btn-row-wrap">
+            <button type="button" id="btn-commit-round" class="btn btn-small btn-secondary" data-i18n="commitRound">Record Current Shifts to History</button>
+            <button type="button" id="btn-reset-history" class="btn btn-small btn-ghost"><span data-i18n="resetHistory">Reset Shift History</span> (<span id="history-count">0</span>)</button>
+          </div>
+        </section>
+
+        <section class="panel-section">
+          <h2 class="section-heading" data-i18n="whatIfTitle">"What-If" Simulation</h2>
+          <p class="help-text" data-i18n="whatIfHelp">Test emergency changes and re-run immediately. Use Reset to restore your previous state.</p>
+          <div class="btn-row-wrap">
+            <button type="button" id="btn-whatif-urgent" class="btn btn-secondary" data-i18n="whatIfUrgent">+ Urgent P5 Task (Shahdara)</button>
+            <button type="button" id="btn-whatif-dropout" class="btn btn-secondary" data-i18n="whatIfDrop">− Remove 4 Volunteers</button>
+            <button type="button" id="btn-whatif-restore" class="btn btn-ghost hidden" data-i18n="whatIfRestore">Undo What-If</button>
+          </div>
+        </section>
+
+        <section class="panel-section">
+          <h2 class="section-heading" data-i18n="skillsManagerTitle">Editable Skills List</h2>
+          <div class="inline-add-row">
+            <input type="text" id="new-skill-input" class="input" placeholder="Add new skill…" aria-label="New skill name" />
+            <button type="button" id="btn-add-skill" class="btn btn-secondary" data-i18n="add">Add</button>
+          </div>
+          <div id="skills-manager-list" class="skills-chip-list"></div>
+        </section>
+
+        <section class="panel-section">
+          <h2 class="section-heading" data-i18n="backupTitle">JSON Backup &amp; Privacy</h2>
+          <div class="btn-row-wrap">
+            <button type="button" id="btn-export-json" class="btn btn-secondary" data-i18n="exportJson">Export JSON</button>
+            <label class="btn btn-secondary file-btn">
+              <span data-i18n="importJson">Import JSON</span>
+              <input type="file" id="json-import-input" accept=".json,application/json" hidden />
+            </label>
+            <button type="button" id="btn-clear-all" class="btn btn-danger" data-i18n="clearAll">Clear All Data</button>
+          </div>
+          <div class="privacy-note" role="note">
+            <strong data-i18n="privacyTitle">Privacy Guarantee:</strong>
+            <span data-i18n="privacyBody">All volunteer phone numbers, coordinates, and task records stay strictly inside your browser (localStorage). Zero data is sent to any server. Phone numbers are masked by default.</span>
+          </div>
+          <p class="help-text">
+            <a href="tests.html" target="_blank" rel="noopener" data-i18n="openTests">Open Algorithm Verification Suite (tests.html)</a>
+          </p>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="allocator.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
